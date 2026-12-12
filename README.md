@@ -2,7 +2,7 @@
 This add-on allows you to select files to include in POT generation in a tree-like structure.
 
 ## Basics
-Available in ProjectSettings>Localization>PotPlugin  
+A dock will be added (default position is the top-right).
 Files with a checkmark will be included in the generation.  
 ![](Media/general.png)  
 

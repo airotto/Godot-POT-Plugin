@@ -31,7 +31,7 @@ var reloaded:bool = false
 
 func _ready() -> void:
 	hide_root = false
-	
+	set_column_expand(COLUMN_LOCK, false)
 	
 	
 	item_edited.connect(_on_item_edited)

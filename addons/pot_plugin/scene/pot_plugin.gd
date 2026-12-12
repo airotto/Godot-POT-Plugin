@@ -1,5 +1,5 @@
 @tool
-extends Control
+extends EditorDock
 
 ##Addonのバージョンアップ時に入れなおすときにセーブデータを消さないようにaddonのフォルダ外にしている
 ##ここを変えればセーブデータの場所を変えれます。(セーブファイルの移動も忘れずに)
@@ -20,7 +20,7 @@ const PotTree = preload("res://addons/pot_plugin/scene/pot_tree.gd")
 @onready var confirmation_dialog: ConfirmationDialog = %ConfirmationDialog
 
 @onready var pot_path_button: Button = %POTPathButton
-var pot_path_select_dialog : EditorFileDialog
+@onready var pot_path_select_dialog: EditorFileDialog = %PotPathSelectDialog
 var pot_path_select_dialog_size:Vector2
 var pot_path_select_dialog_position:Vector2
 
@@ -42,28 +42,19 @@ var pot_path_select_dialog_position:Vector2
 @onready var save_to_pot_tab_confirmation_dialog: ConfirmationDialog = %SaveToPOTTabConfirmationDialog
 @onready var debug_button: Button = %DebugButton
 
-
-var localization:Control
-var project_settings_window:Window
-
-
-var can_reload:bool = true
 var can_save:bool = false
 
 func _ready() -> void:
 	if get_tree().edited_scene_root == self:return
 	
+	tab_setup()
 	
-	localization = EditorInterface.get_base_control().find_child("*Localization*", true, false)
+	pot_path_select_dialog.hide()
 	confirmation_dialog.hide()
 	load_from_pot_tab_confirmation_dialog.hide()
 	
 	pot_tree.item_selected.connect(_on_pot_tree_item_selected)
-	
-	
 	pot_tree.save.connect(save_data)
-	project_settings_window = localization.get_viewport()
-	project_settings_window.visibility_changed.connect(_on_project_settings_window_visibility_changed)
 	
 	EditorInterface.get_resource_filesystem().filesystem_changed.connect(_on_filesystem_changed)
 	EditorInterface.get_file_system_dock().files_moved.connect(_on_file_system_dock_files_moved)
@@ -72,7 +63,22 @@ func _ready() -> void:
 	EditorInterface.get_file_system_dock().folder_removed.connect(_on_file_system_dock_folder_removed)
 	
 	
+	##ロードするが、もしどちらか一つでも失敗すれば、セーブはできないようにする
+	var load_completed:bool = true
+	if not load_data():
+		load_completed = false
+	if not load_local_setting():
+		load_completed = false
 	
+	if load_completed:
+		can_save = true
+		try_reload()
+		visibility_changed.connect(_on_visibility_changed)
+	else:
+		push_error("POT Plugin : Loading failed. The save feature has been disabled.")
+
+
+func tab_setup() -> void:
 	##General
 	tab_container.set_tab_icon(0, get_theme_icon(&"File", &"EditorIcons") )
 	
@@ -96,19 +102,7 @@ func _ready() -> void:
 	load_from_pot_tab_button.icon = get_theme_icon(&"MoveDown", &"EditorIcons")
 	save_to_pot_tab_button.icon = get_theme_icon(&"MoveUp", &"EditorIcons")
 	debug_button.icon = get_theme_icon(&"Debug", &"EditorIcons")
-	
-	
-	##ロードするが、もしどちらか一つでも失敗すれば、セーブはできないようにする
-	var ok:bool = true
-	if not load_data():
-		ok = false
-	if not load_local_setting():
-		ok = false
-	
-	if ok:
-		can_save = true
-	else:
-		push_error("POT Plugin : Loading failed. The save feature has been disabled.")
+
 
 #region Selecting Path Line
 
@@ -158,8 +152,6 @@ func find_iterate_from_path(item:TreeItem, path:String) -> TreeItem:
 
 #endregion
 
-
-
 #region Generate POT
 
 
@@ -191,7 +183,8 @@ func pot_generate() -> void:
 	
 	set_pot_files(get_pot_generate_files() )
 	
-	var file_dialog: EditorFileDialog = localization.get_child(5)
+	var localization_tab:Control = EditorInterface.get_base_control().find_child("*Localization*", true, false)
+	var file_dialog: EditorFileDialog = localization_tab.get_child(5)
 	file_dialog.file_selected.emit(pot_path_button.text)
 	
 	##もとのPOTリストに戻す
@@ -200,8 +193,6 @@ func pot_generate() -> void:
 	set_add_builtin_strings_to_pot(last_add_builtin_strings_to_pot)
 	
 	print("POT generated")
-
-#endregion
 
 
 func get_pot_generate_files() -> Array:
@@ -222,36 +213,20 @@ func get_pot_generate_files() -> Array:
 	
 	return r
 
-
+#endregion
 
 #region Pot path select
 
 ##保存先設定ボタンを押してらダイアログを出す
 func _on_pot_path_button_pressed() -> void:
-	if pot_path_select_dialog == null:
-		pot_path_select_dialog = EditorFileDialog.new()
-		
-		pot_path_select_dialog.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
-		
-		pot_path_select_dialog.access = EditorFileDialog.ACCESS_RESOURCES
-		pot_path_select_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
-		pot_path_select_dialog.display_mode = EditorFileDialog.DISPLAY_THUMBNAILS
-		
-		pot_path_select_dialog.current_file = pot_path_button.text
-		pot_path_select_dialog.filters = ["*.pot"]
-		
-		#pot_path_select_dialog.title = "生成場所を設定"
-		
-		pot_path_select_dialog.disable_overwrite_warning = true
-		
+	if not pot_path_select_dialog.file_selected.is_connected(_on_pot_path_select_dialog_file_selected):
 		pot_path_select_dialog.file_selected.connect(_on_pot_path_select_dialog_file_selected)
-		
+	if not pot_path_select_dialog.visibility_changed.is_connected(_on_pot_path_select_dialog_visibility_changed):
 		pot_path_select_dialog.visibility_changed.connect(_on_pot_path_select_dialog_visibility_changed)
+	if not pot_path_select_dialog.size_changed.is_connected(_on_pot_path_select_dialog_size_changed):
 		pot_path_select_dialog.size_changed.connect(_on_pot_path_select_dialog_size_changed)
-		
-		add_child(pot_path_select_dialog)
 	
-	
+	pot_path_select_dialog.current_file = pot_path_button.text
 	
 	
 	##データがあったら位置とサイズをロード　なかったら初期位置
@@ -265,6 +240,9 @@ func _on_pot_path_button_pressed() -> void:
 	
 	pot_path_select_dialog.show()
 
+#endregion
+
+#region Local Settings
 
 ##保存先設定ダイアログをサイズ変更時にサイズを保存
 func _on_pot_path_select_dialog_size_changed() -> void:
@@ -277,7 +255,6 @@ func _on_pot_path_select_dialog_visibility_changed() -> void:
 	pot_path_select_dialog_position = pot_path_select_dialog.position
 	
 	save_local_setting()
-	
 
 
 ##保存先を設定
@@ -290,108 +267,114 @@ func _on_add_buitin_strings_to_pot_check_button_toggled(toggled_on: bool) -> voi
 	save_data()
 
 
-
 func _on_warning_check_button_toggled(toggled_on: bool) -> void:
 	save_local_setting()
 
 
+func _on_dark_theme_check_button_toggled(toggled_on: bool) -> void:
+	save_local_setting()
+	pot_tree.folder_color_manager.is_dark_theme = toggled_on
+	pot_tree.reload()
 
 
-#endregion
-
-
-
-#region Auto Reload
-
-##ファイルシステムが何かしら変わったらリロード可能にする
-func _on_filesystem_changed() -> void:
-	can_reload = true
-
-
-func _on_file_system_dock_files_moved(old_file: String, new_file: String) -> void:
-	#print("File Moved: ", old_file, ", ", new_file)
-	
-	## 生成に含まれるファイル且つuidが無いファイルである確認
-	if not pot_tree.pot_generate_files.has(old_file):
-		return
-	
-	pot_tree.pot_generate_files.erase(old_file)
-	pot_tree.pot_generate_files.append(new_file)
-	
-	can_reload = true
-
-
-func _on_file_system_dock_file_removed(file: String) -> void:
-	#print("File Removed: ", file)
-	
-	if pot_tree.pot_generate_files.has(file):
-		pot_tree.pot_generate_files.erase(file)
-		
-		can_reload = true
-
-
-func _on_file_system_dock_folder_moved(old_folder: String, new_folder: String) -> void:
-	## エンジンの ##BUG ?
-	if not new_folder.ends_with("/"):
-		new_folder = new_folder + "/"
-	
-	#print("Folder Moved: ", old_folder, ", ", new_folder)
-	
-	if pot_tree.all_check_dirs.has(old_folder):
-		pot_tree.all_check_dirs.erase(old_folder)
-		pot_tree.all_check_dirs.append(new_folder)
-		
-		can_reload = true
-
-
-func _on_file_system_dock_folder_removed(folder: String) -> void:
-	#print("Folder Removed: ", folder)
-	
-	if pot_tree.all_check_dirs.has(folder):
-		pot_tree.all_check_dirs.erase(folder)
-		
-		can_reload = true
-
-
-
-
-
-
-
-
-func _on_project_settings_window_visibility_changed() -> void:
-	if not project_settings_window.visible:
-		if is_node_ready():
-			save_data()
-			save_local_setting()
-
-
-##再表示時リロード可能ならリロードする
-##常にタブを何回も開くたびにリロードすると重いので
-##参照: _on_filesystem_changed
-func _on_visibility_changed() -> void:
-	if get_tree().edited_scene_root == self:return
-	
-	if visible:
-		try_reload()
-
-
-func try_reload() -> void:
-	if not can_reload:return
-	
-	if is_node_ready() == false:
-		await ready
-		await get_tree().process_frame
-	
-	
-	can_reload = false
+func _on_class_icon_check_button_toggled(toggled_on: bool) -> void:
+	save_local_setting()
+	pot_tree.class_icon = toggled_on
 	pot_tree.reload()
 
 #endregion
 
+#region Generation Settings
+
+func sort_file_iterate(item:TreeItem, sorted_files:PackedStringArray) -> void:
+	
+	if pot_tree.is_file(item):
+		if pot_tree.has_uid_meta(item):
+			var uid:String = pot_tree.get_uid_if_selected(item)
+			if pot_tree.pot_generate_files.has(uid):
+				sorted_files.append(uid)
+	
+	
+	for i:TreeItem in item.get_children():
+		sort_file_iterate(i, sorted_files)
+
+
+func sort_dir_iterate(item:TreeItem, sorted_dirs:PackedStringArray) -> void:
+	
+	if pot_tree.is_dir(item):
+		var dir:String = pot_tree.get_dir(item)
+		if pot_tree.all_check_dirs.has(dir):
+			sorted_dirs.append(dir)
+	
+	
+	for i:TreeItem in item.get_children():
+		sort_dir_iterate(i, sorted_dirs)
 
 
 
+
+func _on_sort_check_button_toggled(toggled_on: bool) -> void:
+	save_data()
+
+
+func _on_save_sort_check_button_toggled(toggled_on: bool) -> void:
+	save_data()
+
+#endregion
+
+#region Tool Tab
+
+func _on_load_from_pot_tab_button_pressed() -> void:
+	load_from_pot_tab_confirmation_dialog.show()
+
+
+func _on_load_from_pot_tab_confirmation_dialog_confirmed() -> void:
+	
+	var undo_redo:EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
+	undo_redo.create_action("POT Plugin : load from POT generation tab")
+	
+	var pot_files:Array = get_pot_files()
+	load_from_pot_tab_iterate(pot_tree.get_root(), pot_files, undo_redo)
+	
+	undo_redo.commit_action()
+	
+	
+	save_data()
+
+
+func _on_save_to_pot_tab_button_pressed() -> void:
+	save_to_pot_tab_confirmation_dialog.show()
+
+
+func _on_save_to_pot_tab_confirmation_dialog_confirmed() -> void:
+	
+	var undo_redo:EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
+	undo_redo.create_action("POT Plugin : save to POT generation tab")
+	
+	var undo_array:Array = get_pot_files()
+	undo_redo.add_do_method(self, &"set_pot_files", get_pot_generate_files())
+	undo_redo.add_undo_method(self, &"set_pot_files", undo_array)
+	
+	undo_redo.commit_action()
+
+
+func load_from_pot_tab_iterate(item:TreeItem, pot_files:Array, undo_redo:EditorUndoRedoManager) -> void:
+	
+	if pot_tree.is_file(item):
+		if item.is_checked(PotTree.COLUMN_CHECK) == false:
+			if pot_files.has( pot_tree.get_file(item) ):
+				undo_redo.add_do_method(item, &"set_checked", PotTree.COLUMN_CHECK, true)
+				undo_redo.add_do_method(pot_tree, &"item_action", item, PotTree.COLUMN_CHECK)
+				
+				undo_redo.add_undo_method(item, &"set_checked", PotTree.COLUMN_CHECK, false)
+				undo_redo.add_undo_method(pot_tree, &"item_action", item, PotTree.COLUMN_CHECK)
+				
+	
+	
+	for i:TreeItem in item.get_children():
+		load_from_pot_tab_iterate(i, pot_files, undo_redo)
+
+#endregion
 
 #region Debug
 
@@ -456,6 +439,64 @@ func debug_iterate(item:TreeItem) -> void:
 
 #endregion
 
+#region File Moved
+
+func _on_file_system_dock_files_moved(old_file: String, new_file: String) -> void:
+	#print("File Moved: ", old_file, ", ", new_file)
+	
+	## 生成に含まれるファイル且つuidが無いファイルである確認
+	if not pot_tree.pot_generate_files.has(old_file):
+		return
+	
+	pot_tree.pot_generate_files.erase(old_file)
+	pot_tree.pot_generate_files.append(new_file)
+
+
+func _on_file_system_dock_file_removed(file: String) -> void:
+	#print("File Removed: ", file)
+	
+	if pot_tree.pot_generate_files.has(file):
+		pot_tree.pot_generate_files.erase(file)
+
+
+func _on_file_system_dock_folder_moved(old_folder: String, new_folder: String) -> void:
+	## エンジンの ##BUG ?
+	if not new_folder.ends_with("/"):
+		new_folder = new_folder + "/"
+	
+	#print("Folder Moved: ", old_folder, ", ", new_folder)
+	
+	if pot_tree.all_check_dirs.has(old_folder):
+		pot_tree.all_check_dirs.erase(old_folder)
+		pot_tree.all_check_dirs.append(new_folder)
+
+
+func _on_file_system_dock_folder_removed(folder: String) -> void:
+	#print("Folder Removed: ", folder)
+	
+	if pot_tree.all_check_dirs.has(folder):
+		pot_tree.all_check_dirs.erase(folder)
+
+#endregion
+
+#region Auto Reload
+
+##ファイルシステムが何かしら変わったらリロード可能にする
+func _on_filesystem_changed() -> void:
+	try_reload()
+
+func _on_visibility_changed() -> void:
+	try_reload()
+
+func try_reload() -> void:
+	if not is_node_ready():return
+	if not visible:return
+	
+	save_local_setting()
+	pot_tree.reload()
+	save_data()
+
+#endregion
 
 #region Save Load 
 
@@ -630,126 +671,17 @@ func load_local_setting() -> bool:
 
 #endregion
 
+#region ProjectSettings helper
+
 func get_add_builtin_strings_to_pot() -> bool:
 	return (ProjectSettings.get_setting("internationalization/locale/translation_add_builtin_strings_to_pot") as bool)
 
 func set_add_builtin_strings_to_pot(value:bool) -> void:
 	ProjectSettings.set_setting("internationalization/locale/translation_add_builtin_strings_to_pot", value)
 
-
 func get_pot_files() -> Array:
 	return (ProjectSettings.get_setting("internationalization/locale/translations_pot_files") as Array).duplicate_deep(Resource.DeepDuplicateMode.DEEP_DUPLICATE_ALL)
 
 func set_pot_files(files:Array) -> void:
 	ProjectSettings.set_setting("internationalization/locale/translations_pot_files", files)
-
-
-
-
-
-func _on_load_from_pot_tab_button_pressed() -> void:
-	load_from_pot_tab_confirmation_dialog.show()
-
-
-func _on_load_from_pot_tab_confirmation_dialog_confirmed() -> void:
-	
-	var undo_redo:EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
-	undo_redo.create_action("POT Plugin : load from POT generation tab")
-	
-	var pot_files:Array = get_pot_files()
-	load_from_pot_tab_iterate(pot_tree.get_root(), pot_files, undo_redo)
-	
-	undo_redo.commit_action()
-	
-	
-	save_data()
-
-
-
-
-
-func _on_save_to_pot_tab_button_pressed() -> void:
-	save_to_pot_tab_confirmation_dialog.show()
-
-
-func _on_save_to_pot_tab_confirmation_dialog_confirmed() -> void:
-	
-	var undo_redo:EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
-	undo_redo.create_action("POT Plugin : save to POT generation tab")
-	
-	var undo_array:Array = get_pot_files()
-	undo_redo.add_do_method(self, &"set_pot_files", get_pot_generate_files())
-	undo_redo.add_undo_method(self, &"set_pot_files", undo_array)
-	
-	undo_redo.commit_action()
-
-
-
-
-func load_from_pot_tab_iterate(item:TreeItem, pot_files:Array, undo_redo:EditorUndoRedoManager) -> void:
-	
-	if pot_tree.is_file(item):
-		if item.is_checked(PotTree.COLUMN_CHECK) == false:
-			if pot_files.has( pot_tree.get_file(item) ):
-				undo_redo.add_do_method(item, &"set_checked", PotTree.COLUMN_CHECK, true)
-				undo_redo.add_do_method(pot_tree, &"item_action", item, PotTree.COLUMN_CHECK)
-				
-				undo_redo.add_undo_method(item, &"set_checked", PotTree.COLUMN_CHECK, false)
-				undo_redo.add_undo_method(pot_tree, &"item_action", item, PotTree.COLUMN_CHECK)
-				
-	
-	
-	for i:TreeItem in item.get_children():
-		load_from_pot_tab_iterate(i, pot_files, undo_redo)
-
-
-func _on_dark_theme_check_button_toggled(toggled_on: bool) -> void:
-	save_local_setting()
-	pot_tree.folder_color_manager.is_dark_theme = toggled_on
-	pot_tree.reload()
-
-
-
-
-func _on_class_icon_check_button_toggled(toggled_on: bool) -> void:
-	save_local_setting()
-	pot_tree.class_icon = toggled_on
-	pot_tree.reload()
-
-
-
-
-
-func sort_file_iterate(item:TreeItem, sorted_files:PackedStringArray) -> void:
-	
-	if pot_tree.is_file(item):
-		if pot_tree.has_uid_meta(item):
-			var uid:String = pot_tree.get_uid_if_selected(item)
-			if pot_tree.pot_generate_files.has(uid):
-				sorted_files.append(uid)
-	
-	
-	for i:TreeItem in item.get_children():
-		sort_file_iterate(i, sorted_files)
-
-
-func sort_dir_iterate(item:TreeItem, sorted_dirs:PackedStringArray) -> void:
-	
-	if pot_tree.is_dir(item):
-		var dir:String = pot_tree.get_dir(item)
-		if pot_tree.all_check_dirs.has(dir):
-			sorted_dirs.append(dir)
-	
-	
-	for i:TreeItem in item.get_children():
-		sort_dir_iterate(i, sorted_dirs)
-
-
-
-
-func _on_sort_check_button_toggled(toggled_on: bool) -> void:
-	save_data()
-
-
-func _on_save_sort_check_button_toggled(toggled_on: bool) -> void:
-	save_data()
+#endregion

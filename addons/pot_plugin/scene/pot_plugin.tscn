@@ -4,23 +4,21 @@
 [ext_resource type="Script" uid="uid://cxq0qg270xt5g" path="res://addons/pot_plugin/scene/pot_tree.gd" id="2_3kt48"]
 [ext_resource type="Script" uid="uid://comiy8ykyv6le" path="res://addons/pot_plugin/scene/folder_color_manager.gd" id="3_58rbr"]
 
-[node name="PotPlugin" type="Control" unique_id=21242278]
-layout_mode = 3
+[node name="PotPlugin" type="EditorDock" unique_id=2065110772]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+closable = true
+icon_name = &"Translation"
+default_slot = 6
+available_layouts = 15
 script = ExtResource("1_datfx")
 
 [node name="TabContainer" type="TabContainer" parent="." unique_id=599051277]
 unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+layout_mode = 2
 current_tab = 0
 
 [node name="Generals" type="VBoxContainer" parent="TabContainer" unique_id=345169989]
@@ -192,7 +190,11 @@ size_flags_horizontal = 0
 tooltip_text = "押すとエラーが起きていないか検証します。出力に結果が表示されます。"
 text = "Debug"
 
-[connection signal="visibility_changed" from="." to="." method="_on_visibility_changed"]
+[node name="PotPathSelectDialog" type="EditorFileDialog" parent="." unique_id=2118706616]
+unique_name_in_owner = true
+oversampling_override = 1.0
+filters = PackedStringArray("*.pot")
+
 [connection signal="pressed" from="TabContainer/Generals/HBoxContainer/POTGenerateButton" to="." method="_on_pot_generate_button_pressed"]
 [connection signal="pressed" from="TabContainer/Generals/HBoxContainer/POTPathButton" to="." method="_on_pot_path_button_pressed"]
 [connection signal="text_submitted" from="TabContainer/Generals/HBoxContainer2/SelectingPathLineEdit" to="." method="_on_selecting_path_line_edit_text_submitted"]
