@@ -51,7 +51,7 @@ var can_reload:bool = true
 var can_save:bool = false
 
 func _ready() -> void:
-	if get_parent() is not TabContainer:return
+	if get_tree().edited_scene_root == self:return
 	
 	
 	localization = EditorInterface.get_base_control().find_child("*Localization*", true, false)
@@ -370,7 +370,7 @@ func _on_project_settings_window_visibility_changed() -> void:
 ##常にタブを何回も開くたびにリロードすると重いので
 ##参照: _on_filesystem_changed
 func _on_visibility_changed() -> void:
-	if get_parent() is not TabContainer:return
+	if get_tree().edited_scene_root == self:return
 	
 	if visible:
 		try_reload()
